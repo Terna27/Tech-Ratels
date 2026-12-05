@@ -642,8 +642,8 @@ func TestCoordinatorPrivileges_MissedCheckinCorrectionApprovedWithEvidence(t *te
 		StateID:       lagosState.ID,
 		LGAID:         lagosLGA.ID,
 		Address:       "Lekki Phase 1",
-		StartTime:     now.Add(-4 * time.Hour),
-		EndTime:       now.Add(-1 * time.Hour),
+		StartTime:     now.Add(time.Hour),
+		EndTime:       now.Add(4 * time.Hour),
 		Capacity:      100,
 		PublicContact: "+2348000000011",
 		Status:        "published",
@@ -656,6 +656,14 @@ func TestCoordinatorPrivileges_MissedCheckinCorrectionApprovedWithEvidence(t *te
 	_, err = h.CleanupService.RegisterForEvent(context.Background(), mbrID, event.ID)
 	if err != nil {
 		t.Fatalf("Failed to register member: %v", err)
+	}
+
+	// Simulate the cleanup ending after the member registered.
+	if _, err := h.Pool.Exec(context.Background(),
+		"UPDATE event_instances SET start_time = $2, end_time = $3 WHERE id = $1",
+		event.ID, now.Add(-4*time.Hour), now.Add(-time.Hour),
+	); err != nil {
+		t.Fatalf("Failed to set cleanup times in the past: %v", err)
 	}
 
 	// Member submits evidence correction
