@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
+import { AskRatel } from "@/components/activities/AskRatel";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
   Menu,
@@ -136,7 +137,7 @@ export function Header({
           </div>
 
           {/* Right Utilities: Incident Report, Cart, Notifications, User Menu */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1 sm:relative sm:gap-2.5 shrink-0">
             {/* Confidential Incident Report Link */}
             <Link
               href="/report-incident"
@@ -146,6 +147,8 @@ export function Header({
               <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
               <span className="hidden md:inline">Report Incident</span>
             </Link>
+
+            <AskRatel />
 
             {/* Shopping Cart Button */}
             <Link
@@ -286,13 +289,13 @@ export function Header({
               <div className="flex items-center gap-2">
                 <Link
                   href="/login"
-                  className="px-3 py-1.5 text-xs font-semibold text-gray-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-none"
+                  className="whitespace-nowrap px-1.5 py-1.5 text-xs font-semibold text-gray-700 sm:px-3 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-none"
                 >
                   Sign In
                 </Link>
                 <Link
                   href="/register"
-                  className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-800 hover:bg-emerald-900 rounded-lg shadow-sm transition focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-none"
+                  className="whitespace-nowrap px-1.5 py-1.5 text-xs font-semibold text-white sm:px-3.5 bg-emerald-800 hover:bg-emerald-900 rounded-lg shadow-sm transition focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:outline-none"
                 >
                   Join Movement
                 </Link>
