@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { answerCleanupQuestion } from "@/lib/ask-ratel";
+import { answerCleanupQuestion, askRatelCopy, type AskRatelLanguage } from "@/lib/ask-ratel";
 import type { EventInstance } from "@/lib/types";
 
 type Message = { from: "ratel" | "visitor"; text: string };
@@ -12,9 +12,9 @@ export function AskRatel() {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const [messages, setMessages] = useState<Message[]>([
-    { from: "ratel", text: "How far? Ask me about upcoming cleanups for your area." },
-  ]);
+  const [language, setLanguage] = useState<AskRatelLanguage>("pidgin");
+  const [messages, setMessages] = useState<Message[]>([]);
+  const copy = askRatelCopy[language];
   const launcher = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -48,9 +48,9 @@ export function AskRatel() {
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
       });
-      reply = answerCleanupQuestion(text, events ?? []);
+      reply = answerCleanupQuestion(text, events ?? [], Date.now(), language);
     } catch {
-      reply = "I no fit check cleanup events right now. Abeg, try again.";
+      reply = copy.unavailable;
     } finally {
       setBusy(false);
     }
@@ -74,7 +74,23 @@ export function AskRatel() {
               <X size={20} aria-hidden="true" />
             </button>
           </div>
+          <label className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-2 text-sm">
+            Reply language
+            <select
+              value={language}
+              disabled={busy}
+              onChange={(event) => setLanguage(event.target.value === "english" ? "english" : "pidgin")}
+              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-gray-900"
+            >
+              <option value="english">Professional English</option>
+              <option value="pidgin">Nigerian Pidgin</option>
+            </select>
+          </label>
           <div ref={log} role="log" aria-label="Ask Ratel conversation" className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 text-sm">
+            <p className="max-w-[90%] self-start rounded-2xl bg-gray-100 px-3 py-2 text-gray-900">
+              <span className="sr-only">Ask Ratel: </span>
+              {copy.greeting}
+            </p>
             {messages.map(({ from, text }, index) => (
               <p
                 key={index}
@@ -86,13 +102,13 @@ export function AskRatel() {
                 {text}
               </p>
             ))}
-            {busy && <p className="text-gray-600">Checking cleanup events…</p>}
+            {busy && <p className="text-gray-600">{copy.checking}</p>}
           </div>
           <form onSubmit={send} className="flex gap-2 border-t border-gray-200 p-3">
             <input
               ref={input}
               aria-label="Your cleanup question"
-              placeholder="Ask about a cleanup"
+              placeholder={copy.placeholder}
               maxLength={250}
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
