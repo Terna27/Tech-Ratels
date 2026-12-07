@@ -2,17 +2,20 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
+import Link from "next/link";
 import { apiRequest } from "@/lib/api";
-import { answerCleanupQuestion, askRatelCopy, type AskRatelLanguage } from "@/lib/ask-ratel";
+import { answerCleanupQuestion, askRatelCopy, routeRatelsQuestion, type AskRatelLanguage } from "@/lib/ask-ratel";
+import type { RatelsAnswer } from "@/lib/ask-ratel-topics";
 import type { EventInstance } from "@/lib/types";
 
-type Message = { from: "ratel" | "visitor"; text: string };
+type Message = RatelsAnswer & { from: "ratel" | "visitor" };
 
 export function AskRatel() {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [language, setLanguage] = useState<AskRatelLanguage>("pidgin");
+  const [cleanupContext, setCleanupContext] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const copy = askRatelCopy[language];
   const launcher = useRef<HTMLButtonElement>(null);
@@ -39,8 +42,17 @@ export function AskRatel() {
 
     setMessages((previous) => [...previous, { from: "visitor", text }]);
     setQuestion("");
-    setBusy(true);
     input.current?.focus();
+
+    const routed = routeRatelsQuestion(text, language, cleanupContext);
+    if (routed.kind === "reply") {
+      setMessages((previous) => [...previous, { from: "ratel", ...routed.answer }]);
+      if (routed.answer.link) setCleanupContext(false);
+      return;
+    }
+
+    setCleanupContext(true);
+    setBusy(true);
 
     let reply: string;
     try {
@@ -48,7 +60,7 @@ export function AskRatel() {
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
       });
-      reply = answerCleanupQuestion(text, events ?? [], Date.now(), language);
+      reply = answerCleanupQuestion(text, events ?? [], Date.now(), language, !/\b(?:clean\s*ups?|sanitation events?)\b/i.test(text));
     } catch {
       reply = copy.unavailable;
     } finally {
@@ -91,7 +103,7 @@ export function AskRatel() {
               <span className="sr-only">Ask Ratel: </span>
               {copy.greeting}
             </p>
-            {messages.map(({ from, text }, index) => (
+            {messages.map(({ from, text, link }, index) => (
               <p
                 key={index}
                 className={`max-w-[90%] break-words rounded-2xl px-3 py-2 ${
@@ -100,6 +112,11 @@ export function AskRatel() {
               >
                 <span className="sr-only">{from === "visitor" ? "You: " : "Ask Ratel: "}</span>
                 {text}
+                {link && (
+                  <Link href={link.href} onClick={close} className="mt-1 block font-semibold text-emerald-800 underline">
+                    {link.label}
+                  </Link>
+                )}
               </p>
             ))}
             {busy && <p className="text-gray-600">{copy.checking}</p>}
@@ -107,7 +124,7 @@ export function AskRatel() {
           <form onSubmit={send} className="flex gap-2 border-t border-gray-200 p-3">
             <input
               ref={input}
-              aria-label="Your cleanup question"
+              aria-label="Your question for Ask Ratel"
               placeholder={copy.placeholder}
               maxLength={250}
               value={question}

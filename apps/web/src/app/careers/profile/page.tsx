@@ -20,7 +20,8 @@ import {
   Layers,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
-import { CareersCandidateProfile, safeJsonParse } from "@/lib/types";
+import { CareersCandidateProfile, CareersJob, safeJsonParse } from "@/lib/types";
+import { extractResumeFields, readResumeText, recommendCareersJobs } from "@/lib/career-resume";
 import { useAuth } from "@/lib/auth-context";
 import { Spinner } from "@/components/ui/Spinner";
 import { Alert } from "@/components/ui/Alert";
@@ -45,6 +46,13 @@ export default function CandidateProfilePage() {
   const [statusMessage, setStatusMessage] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
+
+  const [savedProfile, setSavedProfile] = useState<CareersCandidateProfile | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importMessage, setImportMessage] = useState("");
+  const [recommendations, setRecommendations] = useState<ReturnType<typeof recommendCareersJobs>>([]);
+  const [matching, setMatching] = useState(false);
+  const [matchMessage, setMatchMessage] = useState("");
 
   // Form Fields
   const [headline, setHeadline] = useState("");
@@ -105,6 +113,7 @@ export default function CandidateProfilePage() {
     try {
       const data = await apiRequest<CareersCandidateProfile>("/careers/candidate/profile");
       if (data) {
+        setSavedProfile(data.id ? data : null);
         setHeadline(data.professional_headline || "");
         setSummary(data.summary || "");
 
@@ -139,6 +148,71 @@ export default function CandidateProfilePage() {
     }
   };
 
+  async function importResume(file: File) {
+    setImporting(true);
+    setImportMessage("Reading your résumé…");
+    try {
+      const imported = extractResumeFields(await readResumeText(file));
+      if (!Object.values(imported).some((entries) => entries.length)) {
+        setImportMessage("No profile fields could be imported. Try a text-based résumé with clear section headings or fill in your details below.");
+        return;
+      }
+
+      const merge = <T,>(existing: T[], added: T[], key: (entry: T) => string) => {
+        const seen = new Set(existing.map((entry) => key(entry).trim().toLowerCase()));
+        return [...existing, ...added.filter((entry) => {
+          const value = key(entry).trim().toLowerCase();
+          if (seen.has(value)) return false;
+          seen.add(value);
+          return true;
+        })];
+      };
+      setSkillsText((previous) => merge(previous.split(",").map((skill) => skill.trim()).filter(Boolean), imported.skills, (skill) => skill).join(", "));
+      setExperience((previous) => merge(previous, imported.experience, (entry) => `${entry.title}|${entry.company}`));
+      setEducation((previous) => merge(previous, imported.education, (entry) => `${entry.degree}|${entry.institution}`));
+      setCertifications((previous) => merge(previous, imported.certifications, (entry) => entry.name));
+      setImportMessage("Résumé details added to the form. Review the fields below, then save your profile.");
+    } catch (error) {
+      setImportMessage(error instanceof Error ? error.message : "Could not read this résumé.");
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!savedProfile) return;
+    const controller = new AbortController();
+    const profile = savedProfile;
+
+    async function loadRecommendations() {
+      setMatching(true);
+      setRecommendations([]);
+      setMatchMessage("");
+      try {
+        const jobs = new Map<string, CareersJob>();
+        const limit = 50;
+        for (let offset = 0; ; offset += limit) {
+          const page = await apiRequest<CareersJob[]>(`/careers/jobs?limit=${limit}&offset=${offset}`, {
+            signal: controller.signal,
+          });
+          for (const job of page) jobs.set(job.id, job);
+          if (page.length < limit) break;
+        }
+        if (controller.signal.aborted) return;
+        const matches = recommendCareersJobs(profile, [...jobs.values()]);
+        setRecommendations(matches);
+        if (!matches.length) setMatchMessage("No open listings matched your saved skills or job titles.");
+      } catch {
+        if (!controller.signal.aborted) setMatchMessage("Could not check open jobs. Refresh to try again.");
+      } finally {
+        if (!controller.signal.aborted) setMatching(false);
+      }
+    }
+
+    void loadRecommendations();
+    return () => controller.abort();
+  }, [savedProfile]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -150,7 +224,7 @@ export default function CandidateProfilePage() {
       .filter(Boolean);
 
     try {
-      await apiRequest("/careers/candidate/profile", {
+      const saved = await apiRequest<CareersCandidateProfile>("/careers/candidate/profile", {
         method: "PUT",
         body: JSON.stringify({
           professional_headline: headline.trim(),
@@ -161,12 +235,16 @@ export default function CandidateProfilePage() {
           certifications,
           preferred_categories: preferredCategories,
           preferred_workplace_type: preferredWorkplace,
+          preferred_state_id: savedProfile?.preferred_state_id,
           resume_url: resumeUrl.trim(),
           resume_filename: resumeFilename.trim(),
           is_searchable_by_verified_employers: isSearchable,
         }),
       });
 
+      setSavedProfile(saved);
+      setRecommendations([]);
+      setMatchMessage("");
       setStatusMessage({
         type: "success",
         text: "Your professional profile has been saved successfully.",
@@ -300,6 +378,27 @@ export default function CandidateProfilePage() {
           </div>
         </div>
 
+        <section className="mb-6 rounded-xl border border-gray-200 bg-white p-5" aria-labelledby="recommendations-heading">
+          <h2 id="recommendations-heading" className="font-semibold">Recommended for you</h2>
+          <p className="mt-1 text-sm text-gray-600">Find open jobs using the skills and work history in your saved profile.</p>
+          {!savedProfile && <p className="mt-3 text-sm">Save your profile to see recommended jobs.</p>}
+          {matching && <p role="status" className="mt-3 text-sm">Checking open jobs…</p>}
+          {matchMessage && <p role="status" className="mt-3 text-sm">{matchMessage}</p>}
+          {recommendations.length > 0 && (
+            <ul className="mt-3 space-y-3">
+              {recommendations.map(({ job, matched, missing, role }) => (
+                <li key={job.id} className="rounded-lg border border-gray-200 p-3 text-sm">
+                  <Link href={`/careers/jobs/${job.id}`} className="font-semibold text-emerald-800 underline">{job.title}</Link>
+                  {matched.length > 0 && <p>Matching skills: {matched.join(", ")}</p>}
+                  {role && <p>Related role in your profile: {role}</p>}
+                  {missing.length > 0 && <p>Required skills missing from your profile: {missing.join(", ")}</p>}
+                  <p>Review the full listing for experience and other requirements.</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
         {statusMessage && (
           <div className="mb-6">
             <Alert type={statusMessage.type} title={statusMessage.type === "success" ? "Saved" : "Notice"}>
@@ -307,6 +406,27 @@ export default function CandidateProfilePage() {
             </Alert>
           </div>
         )}
+
+        <section className="mb-6 rounded-xl border border-gray-200 bg-white p-5">
+          <label htmlFor="candidate-resume" className="block font-semibold">Import résumé details</label>
+          <p id="resume-import-help" className="mb-2 mt-1 text-sm text-gray-600">
+            Choose a text-based PDF or DOCX up to 5 MB. The file is read in this browser. Review and save the extracted details below.
+          </p>
+          <input
+            id="candidate-resume"
+            type="file"
+            accept=".pdf,.docx"
+            aria-describedby="resume-import-help"
+            disabled={importing || saving || loading}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void importResume(file);
+            }}
+            className="block max-w-full text-sm"
+          />
+          {importMessage && <p role="status" className="mt-2 text-sm">{importMessage}</p>}
+        </section>
 
         <form onSubmit={handleSave} className="space-y-8">
           {/* Section 1: Professional Overview */}
@@ -682,7 +802,7 @@ export default function CandidateProfilePage() {
             </Link>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || importing}
               className="px-6 py-2.5 rounded-lg bg-emerald-800 hover:bg-emerald-900 text-white font-medium text-sm transition shadow-sm flex items-center gap-2 disabled:opacity-50"
             >
               {saving ? (

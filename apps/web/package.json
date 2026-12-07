@@ -12,7 +12,9 @@
   "dependencies": {
     "clsx": "^2.1.1",
     "lucide-react": "^0.460.0",
+    "mammoth": "^1.13.1",
     "next": "^15.1.0",
+    "pdfjs-dist": "^5.7.284",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "tailwind-merge": "^2.5.5"
