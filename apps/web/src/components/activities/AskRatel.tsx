@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
 import Link from "next/link";
 import { apiRequest } from "@/lib/api";
-import { answerCleanupQuestion, askRatelCopy, routeRatelsQuestion, type AskRatelLanguage } from "@/lib/ask-ratel";
+import { answerCleanupQuestion, askRatelCopy, routeRatelsQuestion } from "@/lib/ask-ratel";
 import type { RatelsAnswer } from "@/lib/ask-ratel-topics";
 import type { EventInstance } from "@/lib/types";
 
@@ -14,10 +14,9 @@ export function AskRatel() {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const [language, setLanguage] = useState<AskRatelLanguage>("pidgin");
   const [cleanupContext, setCleanupContext] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
-  const copy = askRatelCopy[language];
+  const copy = askRatelCopy;
   const launcher = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -44,7 +43,7 @@ export function AskRatel() {
     setQuestion("");
     input.current?.focus();
 
-    const routed = routeRatelsQuestion(text, language, cleanupContext);
+    const routed = routeRatelsQuestion(text, cleanupContext);
     if (routed.kind === "reply") {
       setMessages((previous) => [...previous, { from: "ratel", ...routed.answer }]);
       if (routed.answer.link) setCleanupContext(false);
@@ -60,7 +59,7 @@ export function AskRatel() {
         cache: "no-store",
         signal: AbortSignal.timeout(15000),
       });
-      reply = answerCleanupQuestion(text, events ?? [], Date.now(), language, !/\b(?:clean\s*ups?|sanitation events?)\b/i.test(text));
+      reply = answerCleanupQuestion(text, events ?? [], Date.now(), !/\b(?:clean\s*ups?|sanitation events?)\b/i.test(text));
     } catch {
       reply = copy.unavailable;
     } finally {
@@ -86,18 +85,6 @@ export function AskRatel() {
               <X size={20} aria-hidden="true" />
             </button>
           </div>
-          <label className="flex items-center justify-between gap-2 border-b border-gray-200 px-4 py-2 text-sm">
-            Reply language
-            <select
-              value={language}
-              disabled={busy}
-              onChange={(event) => setLanguage(event.target.value === "english" ? "english" : "pidgin")}
-              className="rounded-md border border-gray-300 bg-white px-2 py-1 text-gray-900"
-            >
-              <option value="english">Professional English</option>
-              <option value="pidgin">Nigerian Pidgin</option>
-            </select>
-          </label>
           <div ref={log} role="log" aria-label="Ask Ratel conversation" className="flex min-h-0 flex-col gap-3 overflow-y-auto p-4 text-sm">
             <p className="max-w-[90%] self-start rounded-2xl bg-gray-100 px-3 py-2 text-gray-900">
               <span className="sr-only">Ask Ratel: </span>
