@@ -22,6 +22,7 @@ var (
 	ErrBusinessNotFound         = errors.New("marketplace business not found")
 	ErrBusinessAlreadyExists     = errors.New("a business profile already exists for this member")
 	ErrBusinessNotApproved       = errors.New("business is not approved for public trading")
+	ErrBusinessRevoked           = errors.New("vendor access has been revoked and cannot be restored without a new application")
 	ErrProductNotFound          = errors.New("marketplace product not found")
 	ErrBranchNotFound           = errors.New("business branch not found")
 	ErrOrderNotFound            = errors.New("marketplace order not found")
@@ -412,17 +413,14 @@ func (s *MarketplaceService) ApproveBusiness(ctx context.Context, admin *db.User
 		return nil, errors.New("authentication required")
 	}
 
-	apps := s.getActiveAppointments(ctx, admin.ID)
-	isNationwide := s.isNationwideAdmin(admin, apps)
-	hasStateOrZonal := s.hasStateOrZonalAuthority(admin, apps)
-
-	if !isNationwide && !hasStateOrZonal {
+	// Only Super Admin can decide vendor approval and suspension.
+	if !s.isSuperAdminUser(admin, s.getActiveAppointments(ctx, admin.ID)) {
 		return nil, ErrScopeUnauthorized
 	}
 
-	if !isNationwide && !s.hasBusinessJurisdiction(ctx, s.repo.Queries(), admin, apps, id) {
-		return nil, ErrScopeUnauthorized
-	}
+	existing, err := s.repo.Queries().GetMarketplaceBusinessByID(ctx, id)
+	if err != nil { return nil, ErrBusinessNotFound }
+	if existing.Status == "revoked" { return nil, ErrBusinessRevoked }
 
 	newStatus := "approved"
 	isVerified := true
@@ -461,17 +459,14 @@ func (s *MarketplaceService) SuspendBusiness(ctx context.Context, admin *db.User
 		return nil, errors.New("authentication required")
 	}
 
-	apps := s.getActiveAppointments(ctx, admin.ID)
-	isNationwide := s.isNationwideAdmin(admin, apps)
-	hasStateOrZonal := s.hasStateOrZonalAuthority(admin, apps)
-
-	if !isNationwide && !hasStateOrZonal {
+	// Only Super Admin can decide vendor approval and suspension.
+	if !s.isSuperAdminUser(admin, s.getActiveAppointments(ctx, admin.ID)) {
 		return nil, ErrScopeUnauthorized
 	}
 
-	if !isNationwide && !s.hasBusinessJurisdiction(ctx, s.repo.Queries(), admin, apps, id) {
-		return nil, ErrScopeUnauthorized
-	}
+	existing, err := s.repo.Queries().GetMarketplaceBusinessByID(ctx, id)
+	if err != nil { return nil, ErrBusinessNotFound }
+	if existing.Status == "revoked" { return nil, ErrBusinessRevoked }
 
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {
@@ -499,17 +494,14 @@ func (s *MarketplaceService) RestoreBusiness(ctx context.Context, admin *db.User
 		return nil, errors.New("authentication required")
 	}
 
-	apps := s.getActiveAppointments(ctx, admin.ID)
-	isNationwide := s.isNationwideAdmin(admin, apps)
-	hasStateOrZonal := s.hasStateOrZonalAuthority(admin, apps)
-
-	if !isNationwide && !hasStateOrZonal {
+	// Only Super Admin can decide vendor approval and suspension.
+	if !s.isSuperAdminUser(admin, s.getActiveAppointments(ctx, admin.ID)) {
 		return nil, ErrScopeUnauthorized
 	}
 
-	if !isNationwide && !s.hasBusinessJurisdiction(ctx, s.repo.Queries(), admin, apps, id) {
-		return nil, ErrScopeUnauthorized
-	}
+	existing, err := s.repo.Queries().GetMarketplaceBusinessByID(ctx, id)
+	if err != nil { return nil, ErrBusinessNotFound }
+	if existing.Status == "revoked" { return nil, ErrBusinessRevoked }
 
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {
@@ -591,8 +583,11 @@ func (s *MarketplaceService) CreateProduct(ctx context.Context, user *db.User, i
 	if err != nil {
 		return nil, ErrBusinessNotFound
 	}
-	if b.OwnerUserID != user.ID && !isAdmin(user) {
+	if user == nil || b.OwnerUserID != user.ID {
 		return nil, ErrUnauthorizedSellerAction
+	}
+	if b.Status != "approved" || !b.IsVerified {
+		return nil, ErrBusinessNotApproved
 	}
 
 	slug := slugify(input.Title)
@@ -773,16 +768,17 @@ func (s *MarketplaceService) UpdateProduct(ctx context.Context, user *db.User, i
 	}
 
 	isOwner := existing.BusinessOwnerID == user.ID
-	apps := s.getActiveAppointments(ctx, user.ID)
-	isNationwide := s.isNationwideAdmin(user, apps)
+	if !isOwner && !s.isSuperAdminUser(user, s.getActiveAppointments(ctx, user.ID)) {
+		return nil, ErrUnauthorizedSellerAction
+	}
 
-	if !isOwner && !isNationwide {
-		if !s.hasStateOrZonalAuthority(user, apps) {
-			return nil, ErrUnauthorizedSellerAction
-		}
-		if !s.hasBusinessJurisdiction(ctx, s.repo.Queries(), user, apps, existing.BusinessID) {
-			return nil, ErrScopeUnauthorized
-		}
+	// An approval revoke immediately blocks product edits.
+	business, err := s.repo.Queries().GetMarketplaceBusinessByID(ctx, existing.BusinessID)
+	if err != nil {
+		return nil, ErrBusinessNotFound
+	}
+	if business.Status != "approved" || !business.IsVerified {
+		return nil, ErrBusinessNotApproved
 	}
 
 	if input.PriceKobo <= 0 {
@@ -848,22 +844,16 @@ func (s *MarketplaceService) DeleteProduct(ctx context.Context, user *db.User, i
 	}
 
 	isOwner := existing.BusinessOwnerID == user.ID
-	apps := s.getActiveAppointments(ctx, user.ID)
-	isNationwide := s.isNationwideAdmin(user, apps)
-
-	if !isOwner && !isNationwide {
-		if !s.hasStateOrZonalAuthority(user, apps) {
-			return ErrUnauthorizedSellerAction
-		}
-		if !s.hasBusinessJurisdiction(ctx, s.repo.Queries(), user, apps, existing.BusinessID) {
-			return ErrScopeUnauthorized
-		}
+	if !isOwner && !s.isSuperAdminUser(user, s.getActiveAppointments(ctx, user.ID)) {
+		return ErrUnauthorizedSellerAction
 	}
 
-	if err := s.repo.Queries().DeleteMarketplaceProduct(ctx, id); err != nil {
-		return fmt.Errorf("failed to delete product: %w", err)
+	// Archive instead of physical deletion. Order snapshots and customer reviews
+	// must survive vendor removal or suspension.
+	if _, err := s.repo.Pool().Exec(ctx, "UPDATE marketplace_products SET status='archived', updated_at=now() WHERE id=$1", id); err != nil {
+		return fmt.Errorf("failed to archive product: %w", err)
 	}
-	_ = s.audit.Log(ctx, &user.ID, &user.PrimaryRole, "delete_marketplace_product", "marketplace_product", id, nil, nil, nil, nil)
+	_ = s.audit.Log(ctx, &user.ID, &user.PrimaryRole, "archive_marketplace_product", "marketplace_product", id, nil, nil, nil, nil)
 	return nil
 }
 
@@ -880,7 +870,7 @@ func (s *MarketplaceService) AuthorizeProductImageUpload(ctx context.Context, us
 	if err != nil {
 		return nil, ErrBusinessNotFound
 	}
-	if b.Status != "approved" && b.Status != "pending" && !isAdmin(user) {
+	if b.Status != "approved" || !b.IsVerified {
 		return nil, ErrBusinessNotApproved
 	}
 
@@ -921,7 +911,7 @@ func (s *MarketplaceService) UploadProductImageDirect(ctx context.Context, user 
 	if err != nil {
 		return nil, ErrBusinessNotFound
 	}
-	if b.Status != "approved" && b.Status != "pending" && !isAdmin(user) {
+	if b.Status != "approved" || !b.IsVerified {
 		return nil, ErrBusinessNotApproved
 	}
 
@@ -963,7 +953,7 @@ func (s *MarketplaceService) DeleteProductImage(ctx context.Context, user *db.Us
 		return ErrBusinessNotFound
 	}
 
-	if !storage.ValidateKeyBelongsToBusiness(objectKey, b.ID) && !isAdmin(user) {
+	if !storage.ValidateKeyBelongsToBusiness(objectKey, b.ID) {
 		return storage.ErrUnauthorizedKey
 	}
 

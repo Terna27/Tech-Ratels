@@ -81,6 +81,10 @@ func (h *MarketplaceHandler) GetProduct(w http.ResponseWriter, r *http.Request) 
 		ErrorJSON(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), nil)
 		return
 	}
+	if p.Status != "published" || p.BusinessStatus != "approved" {
+		ErrorJSON(w, http.StatusNotFound, "NOT_FOUND", "Product unavailable", nil)
+		return
+	}
 	JSON(w, http.StatusOK, p)
 }
 
@@ -93,6 +97,10 @@ func (h *MarketplaceHandler) GetProductBySlug(w http.ResponseWriter, r *http.Req
 			return
 		}
 		ErrorJSON(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error(), nil)
+		return
+	}
+	if p.Status != "published" || p.BusinessStatus != "approved" {
+		ErrorJSON(w, http.StatusNotFound, "NOT_FOUND", "Product unavailable", nil)
 		return
 	}
 	JSON(w, http.StatusOK, p)
@@ -472,8 +480,23 @@ func (h *MarketplaceHandler) CreateProduct(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	req.BusinessID = myB.ID
+	if req.Status == "" || req.Status == "published" {
+		if err := validateMarketplacePublishListing(req.Title, req.Description, req.Category, req.SKU, req.Images, req.StockQuantity); err != nil {
+			ErrorJSON(w, http.StatusBadRequest, "LISTING_QUALITY_REQUIRED", err.Error(), nil)
+			return
+		}
+		imagePrefix := h.marketplaceService.Storage().GetPublicURL(storage.MarketplaceImagePrefix + myB.ID + "/")
+		if err := validateMarketplaceImageOwnership(req.Images, imagePrefix); err != nil {
+			ErrorJSON(w, http.StatusBadRequest, "INVALID_PRODUCT_IMAGES", err.Error(), nil)
+			return
+		}
+	}
 
 	p, err := h.marketplaceService.CreateProduct(r.Context(), user, req)
+	if errors.Is(err, service.ErrBusinessNotApproved) || errors.Is(err, service.ErrUnauthorizedSellerAction) {
+		ErrorJSON(w, http.StatusForbidden, "VENDOR_NOT_APPROVED", "Only active Super Admin-approved vendors can publish products", nil)
+		return
+	}
 	if err != nil {
 		ErrorJSON(w, http.StatusBadRequest, "CREATE_PRODUCT_FAILED", err.Error(), nil)
 		return
@@ -491,8 +514,33 @@ func (h *MarketplaceHandler) UpdateProduct(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// Historical published products remain editable without retroactive data loss.
+	// New draft-to-published transitions must meet listing quality requirements.
+	if req.Status == "published" {
+		existing, lookupErr := h.marketplaceService.GetProductByID(r.Context(), id)
+		if lookupErr != nil {
+			ErrorJSON(w, http.StatusNotFound, "NOT_FOUND", "Product not found", nil)
+			return
+		}
+		if existing.Status != "published" {
+			if err := validateMarketplacePublishListing(req.Title, req.Description, req.Category, req.SKU, req.Images, req.StockQuantity); err != nil {
+				ErrorJSON(w, http.StatusBadRequest, "LISTING_QUALITY_REQUIRED", err.Error(), nil)
+				return
+			}
+			imagePrefix := h.marketplaceService.Storage().GetPublicURL(storage.MarketplaceImagePrefix + existing.BusinessID + "/")
+			if err := validateMarketplaceImageOwnership(req.Images, imagePrefix); err != nil {
+				ErrorJSON(w, http.StatusBadRequest, "INVALID_PRODUCT_IMAGES", err.Error(), nil)
+				return
+			}
+		}
+	}
+
 	p, err := h.marketplaceService.UpdateProduct(r.Context(), user, id, req)
 	if err != nil {
+		if errors.Is(err, service.ErrBusinessNotApproved) {
+			ErrorJSON(w, http.StatusForbidden, "VENDOR_NOT_APPROVED", "Vendor approval is required to edit listings", nil)
+			return
+		}
 		if errors.Is(err, service.ErrUnauthorizedSellerAction) {
 			ErrorJSON(w, http.StatusForbidden, "FORBIDDEN", err.Error(), nil)
 			return
@@ -548,7 +596,7 @@ func (h *MarketplaceHandler) AuthorizeImageUpload(w http.ResponseWriter, r *http
 			return
 		}
 		if errors.Is(err, service.ErrBusinessNotApproved) {
-			ErrorJSON(w, http.StatusForbidden, "BUSINESS_NOT_APPROVED", "Business account must be active or pending approval to upload product media", nil)
+			ErrorJSON(w, http.StatusForbidden, "BUSINESS_NOT_APPROVED", "Only Super Admin-approved active vendors can upload product media", nil)
 			return
 		}
 		if errors.Is(err, service.ErrUnauthorizedSellerAction) {
@@ -602,7 +650,7 @@ func (h *MarketplaceHandler) UploadProductImage(w http.ResponseWriter, r *http.R
 			return
 		}
 		if errors.Is(err, service.ErrBusinessNotApproved) {
-			ErrorJSON(w, http.StatusForbidden, "BUSINESS_NOT_APPROVED", "Business account must be active or pending approval to upload product media", nil)
+			ErrorJSON(w, http.StatusForbidden, "BUSINESS_NOT_APPROVED", "Only Super Admin-approved active vendors can upload product media", nil)
 			return
 		}
 		if errors.Is(err, service.ErrUnauthorizedSellerAction) {
