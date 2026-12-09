@@ -96,7 +96,7 @@ export function AskRatel({ open, close }: { open: boolean; close: () => void }) 
       onKeyDown={(event) => {
         if (event.key === "Escape") close();
       }}
-      className="flex h-[min(28rem,65dvh)] w-full flex-col overflow-hidden border-b border-gray-200 bg-white md:sticky md:top-[81px] md:h-[calc(100dvh-81px)] md:w-[25vw] md:min-w-72 md:shrink-0 md:self-start md:border-b-0 md:border-l"
+      className="flex h-[min(28rem,65dvh)] w-full flex-col overflow-hidden border-b border-gray-200 bg-white text-[0.8rem] md:sticky md:top-[81px] md:h-[calc(100dvh-81px)] md:w-[25vw] md:min-w-72 md:shrink-0 md:self-start md:border-b-0 md:border-l"
     >
       <div className="flex items-center justify-between gap-2 bg-emerald-800 px-4 py-2 text-white">
         <h2 id="ask-ratel-title" className="font-semibold">Ask Ratel AI</h2>
@@ -104,7 +104,7 @@ export function AskRatel({ open, close }: { open: boolean; close: () => void }) 
           <X size={20} aria-hidden="true" />
         </button>
       </div>
-      <div ref={log} role="log" aria-label="Ask Ratel conversation" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-sm">
+      <div ref={log} role="log" aria-label="Ask Ratel conversation" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-[0.7rem] leading-5">
         <p className="max-w-[90%] self-start rounded-2xl bg-gray-100 px-3 py-2 text-gray-900">
           <span className="sr-only">Ask Ratel: </span>
           {copy.greeting}

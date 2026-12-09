@@ -80,7 +80,7 @@ export function AppShell({ children }: AppShellProps) {
               aria-expanded={askRatelOpen}
               aria-controls={askRatelOpen ? "ask-ratel-panel" : undefined}
               onClick={() => setAskRatelOpen(!askRatelOpen)}
-              className="whitespace-nowrap rounded-lg px-1.5 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800 sm:px-2.5"
+              className="whitespace-nowrap rounded-lg px-1.5 py-2 text-[0.6rem] font-bold leading-4 text-emerald-800 hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-800 sm:px-2.5"
             >
               Ask Ratel AI
             </button>
