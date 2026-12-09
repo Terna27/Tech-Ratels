@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { useCart } from "@/lib/cart-context";
-import { AskRatel } from "@/components/activities/AskRatel";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
   Menu,
@@ -25,6 +24,7 @@ import {
 import { Badge } from "@/components/ui/Badge";
 
 interface HeaderProps {
+  askRatelTrigger: React.ReactNode;
   collapsed: boolean;
   setCollapsed: (collapsed: boolean) => void;
   mobileOpen: boolean;
@@ -32,6 +32,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  askRatelTrigger,
   collapsed,
   setCollapsed,
   mobileOpen,
@@ -148,7 +149,7 @@ export function Header({
               <span className="hidden md:inline">Report Incident</span>
             </Link>
 
-            <AskRatel />
+            {askRatelTrigger}
 
             {/* Shopping Cart Button */}
             <Link
