@@ -1,0 +1,20 @@
+[
+  {
+    "id": "submit-community-request",
+    "title": "Submit Community Request",
+    "path": "/projects/submit",
+    "text": "Use the Submit Community Request form to send Ratels an idea for a community project."
+  },
+  {
+    "id": "track-community-request",
+    "title": "Track My Submissions",
+    "path": "/projects/requests",
+    "text": "Use Track My Submissions to check the status of a community request you submitted. If you are signed out, sign in first."
+  },
+  {
+    "id": "about-ratels-worldwide",
+    "title": "About Ratels Worldwide",
+    "path": "/about",
+    "text": "Ratels Worldwide is a civic action platform where visitors can find community cleanups, register as volunteers, explore community projects, and browse job opportunities."
+  }
+]

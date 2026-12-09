@@ -5,10 +5,12 @@ import { X } from "lucide-react";
 import Link from "next/link";
 import { apiRequest } from "@/lib/api";
 import { answerCleanupQuestion, askRatelCopy, routeRatelsQuestion } from "@/lib/ask-ratel";
+import { retrieveRatelsKnowledge } from "@/lib/ask-ratel-retrieval";
 import type { RatelsAnswer } from "@/lib/ask-ratel-topics";
 import type { EventInstance } from "@/lib/types";
 
-type Message = RatelsAnswer & { from: "ratel" | "visitor" };
+type SourceLink = { href: string; label: string };
+type Message = RatelsAnswer & { from: "ratel" | "visitor"; sources?: SourceLink[] };
 
 export function AskRatel() {
   const [open, setOpen] = useState(false);
@@ -44,6 +46,30 @@ export function AskRatel() {
     input.current?.focus();
 
     const routed = routeRatelsQuestion(text, cleanupContext);
+    if (retrieveRatelsKnowledge(text).length) {
+      setCleanupContext(false);
+      setBusy(true);
+      try {
+        const response = await fetch("/api/ask-ratel", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question: text }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (response.ok) {
+          const { answer } = await response.json();
+          if (answer) {
+            setMessages((previous) => [...previous, { from: "ratel", ...answer }]);
+            return;
+          }
+        }
+      } catch {
+        // Use the existing reply if the website endpoint is unavailable.
+      } finally {
+        setBusy(false);
+      }
+    }
+
     if (routed.kind === "reply") {
       setMessages((previous) => [...previous, { from: "ratel", ...routed.answer }]);
       if (routed.answer.link) setCleanupContext(false);
@@ -90,7 +116,7 @@ export function AskRatel() {
               <span className="sr-only">Ask Ratel: </span>
               {copy.greeting}
             </p>
-            {messages.map(({ from, text, link }, index) => (
+            {messages.map(({ from, text, link, sources }, index) => (
               <p
                 key={index}
                 className={`max-w-[90%] break-words rounded-2xl px-3 py-2 ${
@@ -99,14 +125,14 @@ export function AskRatel() {
               >
                 <span className="sr-only">{from === "visitor" ? "You: " : "Ask Ratel: "}</span>
                 {text}
-                {link && (
-                  <Link href={link.href} onClick={close} className="mt-1 block font-semibold text-emerald-800 underline">
-                    {link.label}
+                {(sources ?? (link ? [link] : [])).map(({ href, label }) => (
+                  <Link key={href} href={href} onClick={close} className="mt-1 block font-semibold text-emerald-800 underline">
+                    {label}
                   </Link>
-                )}
+                ))}
               </p>
             ))}
-            {busy && <p className="text-gray-600">{copy.checking}</p>}
+            {busy && <p className="text-gray-600">Looking that up…</p>}
           </div>
           <form onSubmit={send} className="flex gap-2 border-t border-gray-200 p-3">
             <input
